@@ -398,20 +398,20 @@ function buildScanScript(customSelectors = {}) {
             }
           }
 
-          // 检测是否有未读消息红点（对方发了消息但你还没看/回）
-          const hasUnread = Boolean(
-            el.querySelector('[class*="badge"], [class*="Badge"], [class*="unread"], [class*="Unread"], [class*="redDot"]')
-          );
+          // 精准检测真正的未读红点（避免把普通 Semi badge 容器误判为未读）
+          const unreadEl = Array.from(el.querySelectorAll('.semi-badge-count, .semi-badge-dot, [class*="unreadCount"], [class*="UnreadCount"], [class*="redDot"], [class*="RedDot"]')).find((n) => {
+            const r = n.getBoundingClientRect();
+            const s = window.getComputedStyle(n);
+            return s.display !== 'none' && s.visibility !== 'hidden' && r.width >= 6 && r.width <= 44 && r.height >= 6 && r.height <= 28;
+          });
+          const hasUnread = Boolean(unreadEl);
 
           const avatarImg = el.querySelector('img');
           const avatar = avatarImg ? (avatarImg.getAttribute('src') || '') : '';
           const isSystem = /^(系统通知|互动消息|服务通知|抖音小助手|陌生人消息|粉丝|赞|@我的|评论)$/.test(name);
           const todayActive = isTodayTime(timeStr);
 
-          // 专业判定续火花状态：
-          // 1) 火花图标明确是灰暗色(dim) 或有沙漏 -> 绝对未续！若非今日消息或已有沙漏则为「即将熄灭」，否则「今日未续」
-          // 2) 火花图标明确是亮彩色(lit) -> 若最后消息在今天则为「今日已续」，否则为「待续」
-          // 3) 无法识别图标颜色(unknown) -> 若非今日消息则为「即将熄灭/未续」；若今日消息但有未读红点则为「未续」；否则「今日已续」
+          // 续火花状态与「未读消息」解耦：
           let status = 'pending';
           let sparkExpiring = false;
           if (sparkLitState === 'dim' || hasHourglass) {
@@ -427,8 +427,6 @@ function buildScanScript(customSelectors = {}) {
             if (!todayActive) {
               status = timeStr.includes('昨天') ? 'expiring' : 'pending';
               sparkExpiring = status === 'expiring';
-            } else if (hasUnread) {
-              status = 'pending';
             } else {
               status = 'done';
             }

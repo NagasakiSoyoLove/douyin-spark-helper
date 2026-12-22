@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         抖音火花助手（全量检测 · 喜好选视频 · 原生卡片 & 文字续火）
 // @namespace    https://github.com/douyin-spark-helper
-// @version      1.2.2
+// @version      1.2.3
 // @description  在抖音网页版侧边栏自动全量扫描私信火花（精准区分灰火花/亮火花/即将熄灭），支持分析「我的喜欢」个人喜好，支持确认后分享原生视频封面卡片或发送文字续火花！
 // @author       Douyin Spark Helper
 // @match        https://www.douyin.com/*
@@ -384,10 +384,22 @@
           }
         }
 
-        const hasUnread = Boolean(el.querySelector('[class*="badge"], [class*="Badge"], [class*="unread"], [class*="redDot"]'));
+        // 精准检测真正的未读消息红点（避免把 Semi Design 普通 badge 容器误判成未读）
+        const unreadEl = Array.from(el.querySelectorAll('.semi-badge-count, .semi-badge-dot, [class*="unreadCount"], [class*="UnreadCount"], [class*="redDot"], [class*="RedDot"]')).find((n) => {
+          if (!isVisible(n)) return false;
+          const r = n.getBoundingClientRect();
+          return r.width >= 6 && r.width <= 44 && r.height >= 6 && r.height <= 28;
+        });
+        const hasUnread = Boolean(unreadEl);
+        const unreadCount = unreadEl ? (unreadEl.innerText || '').trim() : '';
+
         const todayActive = isTodayTime(timeStr);
         const isSystem = /^(系统通知|互动消息|服务通知|抖音小助手|陌生人消息|粉丝|赞|@我的|评论)$/.test(name);
 
+        // 火花续签状态严格与「未读消息」解耦：
+        // - 明确灰火花(dim)或沙漏 -> 未续 / 即将熄灭
+        // - 明确亮火花(lit) -> 今日已续（若非今日消息则待续）
+        // - 图标颜色未知(unknown) -> 今日有互动即视为今日已续，非今日则为未续/即将熄灭
         let status = 'pending';
         if (sparkLitState === 'dim' || hasHourglass) {
           status = (!todayActive || hasHourglass || timeStr.includes('昨天')) ? 'expiring' : 'pending';
@@ -395,13 +407,12 @@
           status = todayActive ? 'done' : 'pending';
         } else {
           if (!todayActive) status = timeStr.includes('昨天') ? 'expiring' : 'pending';
-          else if (hasUnread) status = 'pending';
           else status = 'done';
         }
 
         added++;
         friendMap.set(name, {
-          id: name, name, timeStr, lastMsg, hasSpark, sparkDays, sparkLitState, hasUnread, todayActive, status, isSystem
+          id: name, name, timeStr, lastMsg, hasSpark, sparkDays, sparkLitState, hasUnread, unreadCount, todayActive, status, isSystem
         });
       }
       return added;
@@ -875,6 +886,10 @@
       .dys-badge.pending { background: rgba(239,68,68,0.2); color: #ff7a8a; }
       .dys-badge.done { background: rgba(34,197,94,0.18); color: #4ade80; }
       .dys-badge.spark { background: rgba(254,44,85,0.18); color: #ff8aa0; }
+      .dys-badge.unread { background: rgba(59,130,246,0.22); color: #60a5fa; }
+      .dys-subtabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+      .dys-subtab { background: #1c202e; color: #98a0b3; border: 1px solid transparent; border-radius: 7px; padding: 5px 2px; font-size: 11px; font-weight: 600; cursor: pointer; }
+      .dys-subtab.active { background: rgba(254,44,85,0.18); color: #ff7a93; border-color: rgba(254,44,85,0.45); }
       .dys-foot { padding: 10px 12px; background: #1a1d29; border-top: 1px solid #2e3240; display: flex; align-items: center; justify-content: space-between; }
       .dys-chip { padding: 4px 9px; border-radius: 99px; border: 1px solid #34394c; background: #222532; color: #98a0b3; font-size: 11.5px; cursor: pointer; }
       .dys-chip.active { background: rgba(254,44,85,0.2); border-color: #fe2c55; color: #ff8aa0; font-weight: 600; }
@@ -899,7 +914,7 @@
       <button id="dy-spark-fab">🔥 火花助手</button>
       <div id="dy-spark-drawer" class="hidden">
         <div class="dys-head">
-          <strong>🔥 抖音火花助手 v1.2.2</strong>
+          <strong>🔥 抖音火花助手 v1.2.3</strong>
           <button id="dys-close" class="dys-btn sec" style="padding:3px 8px">✕</button>
         </div>
         <div class="dys-tabs">
@@ -919,9 +934,14 @@
             <button id="dys-copy-btn" class="dys-btn sec">📋 复制未续名单</button>
           </div>
           <div id="dys-status" class="dys-hint">打开抖音「私信」页后点上方扫描，默认仅展示有火花的好友。</div>
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <label style="color:#98a0b3;font-size:11.5px"><input type="checkbox" id="dys-spark-only" checked /> 仅看有火花</label>
-            <label style="color:#98a0b3;font-size:11.5px"><input type="checkbox" id="dys-only-pending" checked /> 仅看未续</label>
+          <div class="dys-subtabs">
+            <button class="dys-subtab active" data-f="pending">未续火花</button>
+            <button class="dys-subtab" data-f="unread">📩 未读 (<span id="dys-unread-cnt">0</span>)</button>
+            <button class="dys-subtab" data-f="done">已续火花</button>
+            <button class="dys-subtab" data-f="all">全部</button>
+          </div>
+          <div style="display:flex;justify-content:flex-end;align-items:center">
+            <label style="color:#98a0b3;font-size:11.5px"><input type="checkbox" id="dys-spark-only" checked /> 仅看有火花好友</label>
           </div>
           <div id="dys-list" style="display:flex;flex-direction:column;gap:7px"></div>
         </div>
@@ -989,6 +1009,7 @@
     document.body.appendChild(root);
 
     let friends = [];
+    let activeFilter = 'pending'; // 'pending' | 'unread' | 'done' | 'all'
     const selected = new Set();
     let modalTargets = [];
     let modalMode = 'video'; // 'video' | 'text'
@@ -999,7 +1020,7 @@
     const statusEl = root.querySelector('#dys-status');
     const listEl = root.querySelector('#dys-list');
     const sparkOnlyEl = root.querySelector('#dys-spark-only');
-    const onlyPendingEl = root.querySelector('#dys-only-pending');
+    const unreadCntEl = root.querySelector('#dys-unread-cnt');
     const selectAllEl = root.querySelector('#dys-select-all');
     const selCntEl = root.querySelector('#dys-sel-cnt');
     const batchBtn = root.querySelector('#dys-batch-share');
@@ -1040,7 +1061,12 @@
       return friends
         .filter((f) => !f.isSystem)
         .filter((f) => (!sparkOnlyEl.checked || f.hasSpark))
-        .filter((f) => (!onlyPendingEl.checked || f.status !== 'done'))
+        .filter((f) => {
+          if (activeFilter === 'pending') return f.status !== 'done';
+          if (activeFilter === 'unread') return f.hasUnread;
+          if (activeFilter === 'done') return f.status === 'done';
+          return true;
+        })
         .sort((a, b) => (rank[a.status] - rank[b.status]) || ((b.sparkDays || 0) - (a.sparkDays || 0)));
     }
 
@@ -1173,9 +1199,11 @@
       const base = friends.filter((f) => !f.isSystem && (!sparkOnlyEl.checked || f.hasSpark));
       const pending = base.filter((f) => f.status !== 'done');
       const done = base.filter((f) => f.status === 'done');
+      const unread = base.filter((f) => f.hasUnread);
       root.querySelector('#dys-s-pending').textContent = pending.length;
       root.querySelector('#dys-s-done').textContent = done.length;
       root.querySelector('#dys-s-total').textContent = base.length;
+      if (unreadCntEl) unreadCntEl.textContent = unread.length;
 
       const visible = getFiltered();
       listEl.innerHTML = '';
@@ -1187,13 +1215,15 @@
           card.className = `dys-card ${f.status === 'done' ? 'done' : ''}`;
           const icon = f.sparkLitState === 'dim' ? '🩶' : '🔥';
           const statusText = f.status === 'expiring' ? '即将熄灭' : f.status === 'done' ? '已续' : '未续';
+          const unreadBadge = f.hasUnread ? `<span class="dys-badge unread">📩 未读${f.unreadCount ? ' ' + f.unreadCount : ''}</span>` : '';
           card.innerHTML = `
             <input type="checkbox" ${selected.has(f.name) ? 'checked' : ''} />
             <div style="flex:1;min-width:0">
               <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
-                <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px"></strong>
+                <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:125px"></strong>
                 <span class="dys-badge ${f.status}">${statusText}</span>
                 ${f.hasSpark ? `<span class="dys-badge spark">${icon}${f.sparkDays || ''}天</span>` : ''}
+                ${unreadBadge}
               </div>
               <div style="color:#98a0b3;font-size:11px;margin-top:2px">${f.timeStr || ''}</div>
             </div>
@@ -1275,7 +1305,14 @@
     });
 
     sparkOnlyEl.addEventListener('change', renderList);
-    onlyPendingEl.addEventListener('change', renderList);
+    root.querySelectorAll('.dys-subtab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        root.querySelectorAll('.dys-subtab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.f;
+        renderList();
+      });
+    });
     selectAllEl.addEventListener('change', () => {
       selected.clear();
       if (selectAllEl.checked) getFiltered().filter((f) => f.status !== 'done').forEach((f) => selected.add(f.name));
