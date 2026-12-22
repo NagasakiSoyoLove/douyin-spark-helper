@@ -1,0 +1,13 @@
+{
+  "name": "douyin-spark-helper",
+  "version": "1.0.0",
+  "description": "抖音内置浏览器火花检测与确认续火花助手",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}

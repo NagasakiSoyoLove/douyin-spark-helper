@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>抖音火花助手</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- 顶部内置浏览器导航栏 -->
+  <header class="topbar">
+    <div class="nav-controls">
+      <button id="btn-back" class="icon-btn" title="后退">←</button>
+      <button id="btn-forward" class="icon-btn" title="前进">→</button>
+      <button id="btn-reload" class="icon-btn" title="刷新">↻</button>
+      <button id="btn-chat" class="pill-btn primary" title="跳转到抖音私信页">💬 抖音私信页</button>
+      <button id="btn-likes" class="pill-btn secondary-pill" title="跳转到我的喜欢列表">❤️ 我的喜欢</button>
+    </div>
+    <form id="url-form" class="url-bar">
+      <input id="url-input" type="text" placeholder="https://www.douyin.com/chat" autocomplete="off" />
+    </form>
+    <div class="top-right-brand">
+      <span class="brand-badge">🔥 火花助手</span>
+      <button id="btn-settings" class="icon-btn" title="设置与页面诊断">⚙️</button>
+    </div>
+  </header>
+
+  <!-- 左侧占位区（由 Electron WebContentsView 渲染真实抖音网页） -->
+  <div class="browser-placeholder">
+    <div class="placeholder-text">正在加载内置抖音浏览器...</div>
+  </div>
+
+  <!-- 右侧火花控制面板 -->
+  <aside class="sidebar">
+    <!-- 主视图切换 -->
+    <nav class="sidebar-nav">
+      <button class="nav-tab active" data-view="spark">🔥 火花列表</button>
+      <button class="nav-tab" data-view="interest">🎯 喜好分析 & 视频库</button>
+    </nav>
+
+    <!-- 视图一：火花列表 -->
+    <div id="view-spark" class="sidebar-view">
+    <!-- 状态概览卡片 -->
+    <section class="summary-bar">
+      <div class="stat-card danger" data-filter="pending">
+        <div class="stat-value" id="stat-pending">0</div>
+        <div class="stat-label">今日未续</div>
+      </div>
+      <div class="stat-card success" data-filter="done">
+        <div class="stat-value" id="stat-done">0</div>
+        <div class="stat-label">今日已续</div>
+      </div>
+      <div class="stat-card info" data-filter="all">
+        <div class="stat-value" id="stat-total">0</div>
+        <div class="stat-label">全部火花</div>
+      </div>
+    </section>
+
+    <!-- 扫描与提醒主操作栏 -->
+    <section class="action-bar">
+      <button id="btn-scan" class="btn primary full">🔍 扫描当前私信火花</button>
+      <div class="action-row">
+        <button id="btn-remind-notify" class="btn secondary">🔔 一键桌面提醒</button>
+        <button id="btn-copy-list" class="btn secondary">📋 复制未续名单</button>
+      </div>
+      <div id="scan-status" class="status-hint">
+        请在左侧扫码登录抖音并进入「私信」页面，然后点击扫描。
+      </div>
+    </section>
+
+    <!-- 续火花文案选择 -->
+    <section class="message-box">
+      <div class="section-header">
+        <span>续火花文案</span>
+        <span class="sub-hint">点击好友将先预填，确认后再发</span>
+      </div>
+      <div class="message-input-row">
+        <select id="message-select"></select>
+      </div>
+      <input id="custom-message-input" type="text" placeholder="或直接输入自定义续火花文案..." />
+    </section>
+
+    <!-- 过滤标签栏 -->
+    <section class="filter-bar">
+      <div class="tabs">
+        <button class="tab active" data-filter="pending">未续火花</button>
+        <button class="tab" data-filter="done">今日已续</button>
+        <button class="tab" data-filter="all">全部</button>
+      </div>
+      <label class="checkbox-inline" title="只统计和展示已开通火花的好友">
+        <input type="checkbox" id="toggle-spark-only" checked />
+        <span>仅看有火花</span>
+      </label>
+    </section>
+
+    <!-- 好友列表 -->
+    <section class="friend-list" id="friend-list">
+      <div class="empty-state">
+        暂无扫描数据<br />
+        <span>登录左侧抖音私信页后，点击上方「扫描当前私信火花」</span>
+      </div>
+    </section>
+
+    <!-- 底部批量确认续火花栏 -->
+    <footer class="batch-footer">
+      <label class="checkbox-inline">
+        <input type="checkbox" id="select-all-pending" />
+        <span>全选当前未续 (<span id="selected-count">0</span>)</span>
+      </label>
+      <button id="btn-batch-confirm" class="btn accent" disabled>🔥 确认续火花</button>
+    </footer>
+    </div>
+
+    <!-- 视图二：个人喜好分析 & 视频库 -->
+    <div id="view-interest" class="sidebar-view hidden">
+      <section class="action-bar">
+        <div class="action-row">
+          <button id="btn-goto-likes" class="btn secondary">1. 打开「我的喜欢」</button>
+          <button id="btn-scan-likes" class="btn primary">2. 扫描并分析喜好</button>
+        </div>
+        <div id="interest-status" class="status-hint">
+          先点「1. 打开我的喜欢」让左侧进入你的点赞页，再点「2. 扫描并分析喜好」自动建立你的视频喜好画像。
+        </div>
+      </section>
+
+      <div class="interest-scroll">
+        <section class="interest-section">
+          <div class="section-header">
+            <span>你的兴趣分布画像</span>
+            <span class="sub-hint" id="video-pool-count">视频库：0 条</span>
+          </div>
+          <div id="interest-bars" class="interest-bars">
+            <div class="empty-mini">暂未分析，扫描你的「喜欢」列表后会在这里生成兴趣占比。</div>
+          </div>
+        </section>
+
+        <section class="interest-section">
+          <div class="section-header">
+            <span>手动微调续火花分享类型</span>
+            <span class="sub-hint">点选启用/停用</span>
+          </div>
+          <div id="interest-chips" class="interest-chips"></div>
+        </section>
+
+        <section class="interest-section">
+          <div class="section-header">
+            <span>已入库的推荐视频</span>
+            <select id="video-filter-category" class="mini-select">
+              <option value="all">全部分类</option>
+            </select>
+          </div>
+          <div id="video-pool-list" class="video-pool-list">
+            <div class="empty-mini">暂无已扫描视频</div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 确认发送弹窗（限定在右侧面板内，不会被左侧 WebContentsView 遮挡） -->
+    <div id="confirm-overlay" class="panel-overlay hidden">
+      <div class="overlay-card">
+        <div class="overlay-header">
+          <h3 id="confirm-title">确认发送续火花</h3>
+          <button id="btn-close-confirm" class="icon-btn small">✕</button>
+        </div>
+        <div class="overlay-body">
+          <!-- 内容模式切换：喜好视频 vs 纯文字 -->
+          <div class="content-type-tabs">
+            <button type="button" class="ctype-btn active" data-ctype="video">🎬 分享喜好视频</button>
+            <button type="button" class="ctype-btn" data-ctype="text">💬 仅发文字</button>
+          </div>
+
+          <!-- 喜好视频预览区 -->
+          <div id="confirm-video-panel" class="confirm-video-panel">
+            <div class="video-panel-toolbar">
+              <select id="confirm-video-category" class="mini-select">
+                <option value="">按个人喜好智能匹配</option>
+              </select>
+              <button type="button" id="btn-shuffle-video" class="btn tiny secondary">🔀 换一条</button>
+            </div>
+            <div id="confirm-video-preview" class="video-preview-card">
+              <div class="empty-mini">正在匹配符合你喜好的视频...</div>
+            </div>
+            <label class="checkbox-inline" id="same-video-row" style="margin-top: 2px;">
+              <input type="checkbox" id="toggle-same-video" checked />
+              <span>所有勾选好友都分享当前这条视频</span>
+            </label>
+            <input id="confirm-video-caption" type="text" class="caption-input" placeholder="可修改分享配文..." />
+          </div>
+
+          <!-- 纯文字预览区 -->
+          <div id="confirm-text-panel" class="confirm-info hidden">
+            <div class="confirm-label">将发送的文字：</div>
+            <div id="confirm-message-preview" class="confirm-msg-box"></div>
+          </div>
+
+          <div class="confirm-info">
+            <div class="confirm-label">目标好友（共 <span id="confirm-friend-count">0</span> 人）：</div>
+            <ul id="confirm-friend-list" class="confirm-friends"></ul>
+          </div>
+          <div class="confirm-mode-box">
+            <label class="radio-option">
+              <input type="radio" name="send-mode" value="auto-send" checked />
+              <div>
+                <strong>确认后直接发送（推荐）</strong>
+                <p>逐个切换到好友会话，写入文案并发送（多人时随机间隔 <span id="delay-range-text">3~6</span> 秒，可随时中止）</p>
+              </div>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="send-mode" value="fill-only" />
+              <div>
+                <strong>仅预填不自动发</strong>
+                <p>自动定位好友并把文案填入输入框，你在左侧检查后再按回车发送</p>
+              </div>
+            </label>
+          </div>
+          <div id="batch-progress" class="progress-box hidden">
+            <div class="progress-text" id="progress-text">准备发送...</div>
+            <div class="progress-bar-bg"><div class="progress-bar-fill" id="progress-bar"></div></div>
+          </div>
+        </div>
+        <div class="overlay-footer">
+          <button id="btn-cancel-confirm" class="btn secondary">取消</button>
+          <button id="btn-stop-batch" class="btn danger hidden">停止发送</button>
+          <button id="btn-execute-send" class="btn accent">确认执行</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 设置与 DOM 诊断抽屉 -->
+    <div id="settings-overlay" class="panel-overlay hidden">
+      <div class="overlay-card">
+        <div class="overlay-header">
+          <h3>设置与页面诊断</h3>
+          <button id="btn-close-settings" class="icon-btn small">✕</button>
+        </div>
+        <div class="overlay-body settings-scroll">
+          <div class="setting-group">
+            <label>预设续火花文案（每行一条）</label>
+            <textarea id="cfg-messages" rows="4"></textarea>
+          </div>
+          <div class="setting-row">
+            <div class="setting-group">
+              <label>最小发送间隔 (秒)</label>
+              <input id="cfg-min-delay" type="number" min="2" max="30" />
+            </div>
+            <div class="setting-group">
+              <label>最大发送间隔 (秒)</label>
+              <input id="cfg-max-delay" type="number" min="3" max="60" />
+            </div>
+          </div>
+          <div class="setting-group">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="cfg-auto-check" />
+              <span>开启后台定时巡检提醒</span>
+            </label>
+            <div class="inline-field">
+              <span>巡检间隔（分钟）：</span>
+              <input id="cfg-auto-interval" type="number" min="5" max="240" style="width: 72px;" />
+            </div>
+          </div>
+
+          <hr class="divider" />
+          <div class="setting-group">
+            <div class="section-header">
+              <span>DOM 页面诊断（抖音改版时排障用）</span>
+              <button id="btn-devtools" class="btn tiny secondary">打开浏览器 DevTools</button>
+            </div>
+            <div class="action-row" style="margin-top: 6px;">
+              <button id="btn-diagnose" class="btn secondary">🩺 诊断当前页面</button>
+              <button id="btn-reset-selectors" class="btn secondary">重置默认规则</button>
+            </div>
+            <pre id="diagnose-output" class="code-output">点击「诊断当前页面」查看检测到的 DOM 结构</pre>
+          </div>
+        </div>
+        <div class="overlay-footer">
+          <button id="btn-save-settings" class="btn primary full">保存设置</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <script src="./app.js"></script>
+</body>
+</html>

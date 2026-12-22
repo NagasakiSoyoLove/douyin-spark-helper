@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Coding Style Promo Video Renderer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: #0b0d14;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Display", sans-serif;
+      color: #f4f6fb;
+    }
+    canvas {
+      display: block;
+      width: 1080px;
+      height: 1920px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1080" height="1920"></canvas>
+  <script>
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    const W = 1080;
+    const H = 1920;
+
+    let timeline = [
+      { id: 's0', start: 0.25, end: 3.8, subtitle: '晚上十一点，才想起一堆火花没续？' },
+      { id: 's1', start: 3.8, end: 10.2, subtitle: '一键扫全量私信，灰火花一眼揪出！' },
+      { id: 's2', start: 10.2, end: 16.5, subtitle: '分析个人点赞喜好，智能挑宝藏视频！' },
+      { id: 's3', start: 16.5, end: 22.2, subtitle: '原生视频封面卡片，全选好友一键点亮🔥' },
+      { id: 's4', start: 22.2, end: 26.8, subtitle: '你最长火花几天？评论区告诉我🔥' }
+    ];
+
+    const coverImg = new Image();
+    let coverLoaded = false;
+    coverImg.onload = () => { coverLoaded = true; };
+    coverImg.src = '../cover.jpg';
+
+    window.setTimeline = (tl) => { timeline = tl; };
+
+    const clamp = (v, min = 0, max = 1) => Math.max(min, Math.min(max, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t), 3);
+    const easeOutBack = (t) => {
+      const c1 = 1.70158, c3 = c1 + 1;
+      const x = clamp(t);
+      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    };
+
+    function roundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function drawBackground(t) {
+      // 深邃暗黑底色
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#0a0c14');
+      bg.addColorStop(0.5, '#0f1220');
+      bg.addColorStop(1, '#090b12');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // 动态 Coding 细网格
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+      ctx.lineWidth = 1;
+      const grid = 60;
+      const offsetY = (t * 24) % grid;
+      for (let x = 0; x <= W; x += grid) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+      for (let y = offsetY; y <= H; y += grid) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+      ctx.restore();
+
+      // 呼吸霓虹光晕（抖音青 + 珊瑚红）
+      const g1 = ctx.createRadialGradient(220 + Math.sin(t) * 60, 420, 20, 220, 420, 520);
+      g1.addColorStop(0, 'rgba(37, 244, 238, 0.16)');
+      g1.addColorStop(1, 'rgba(37, 244, 238, 0)');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, W, H);
+
+      const g2 = ctx.createRadialGradient(860 + Math.cos(t * 0.8) * 60, 1380, 20, 860, 1380, 560);
+      g2.addColorStop(0, 'rgba(254, 44, 85, 0.18)');
+      g2.addColorStop(1, 'rgba(254, 44, 85, 0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    function drawTopBadge(t, tagText) {
+      ctx.save();
+      roundRect(330, 108, 420, 58, 29);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(37,244,238,0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#25f4ee';
+      ctx.beginPath();
+      ctx.arc(368, 137, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = '600 26px "SF Mono", Menlo, monospace';
+      ctx.fillStyle = '#dbe4f5';
+      ctx.textAlign = 'center';
+      ctx.fillText(tagText, 555, 146);
+      ctx.restore();
+    }
+
+    function drawWindowFrame(x, y, w, h, title, alpha = 1) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = 'rgba(0,0,0,0.65)';
+      ctx.shadowBlur = 50;
+      ctx.shadowOffsetY = 24;
+      roundRect(x, y, w, h, 28);
+      ctx.fillStyle = '#151822';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 窗口顶栏
+      roundRect(x, y, w, 68, 28);
+      ctx.fillStyle = '#1c202e';
+      ctx.fill();
+      ctx.fillRect(x, y + 40, w, 28);
+
+      // macOS 红黄绿三点
+      const dots = ['#ff5f56', '#ffbd2e', '#27c93f'];
+      dots.forEach((c, i) => {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.arc(x + 38 + i * 28, y + 34, 9, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.font = '600 24px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#9aa4ba';
+      ctx.textAlign = 'center';
+      ctx.fillText(title, x + w / 2, y + 42);
+      ctx.restore();
+    }
+
+    function drawSubtitle(t, seg) {
+      if (!seg) return;
+      const p = easeOutCubic((t - seg.start) / 0.25);
+      ctx.save();
+      ctx.globalAlpha = p;
+      const y = 1690 + (1 - p) * 24;
+
+      ctx.font = '800 44px -apple-system, "PingFang SC", sans-serif';
+      const textW = ctx.measureText(seg.subtitle).width;
+      const boxW = Math.min(980, textW + 76);
+      const boxX = (W - boxW) / 2;
+
+      roundRect(boxX, y - 56, boxW, 92, 22);
+      ctx.fillStyle = 'rgba(12, 14, 22, 0.88)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(254, 44, 85, 0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(seg.subtitle, W / 2, y + 6);
+      ctx.restore();
+    }
+
+    function drawScene0(t, localT, dur) {
+      drawTopBadge(t, 'FREE · TAMPERMONKEY SCRIPT');
+      const p = easeOutBack(localT / 0.65);
+
+      // 顶部大标题
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '900 72px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('手动翻私信续火花', W / 2, 330);
+      ctx.fillStyle = '#fe2c55';
+      ctx.fillText('太浪费时间了', W / 2, 425);
+      ctx.restore();
+
+      // 巨大的暗灰火花警示卡片
+      const cardY = lerp(580, 510, clamp(p, 0, 1.1));
+      drawWindowFrame(90, cardY, 900, 560, 'douyin-spark-helper.user.js');
+
+      // 脉冲灰火花
+      const pulse = 1 + Math.sin(localT * 8) * 0.06;
+      ctx.save();
+      ctx.translate(W / 2, cardY + 245);
+      ctx.scale(pulse, pulse);
+      ctx.font = '150px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🩶', 0, 45);
+      ctx.restore();
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '800 50px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillText('好友 A · 290 天即将熄灭', W / 2, cardY + 390);
+      ctx.font = '500 30px "SF Mono", Menlo, monospace';
+      ctx.fillStyle = '#98a0b3';
+      const cmd = '// @name 抖音火花助手 (免费油猴插件)';
+      const chars = Math.floor(clamp((localT - 0.4) / 1.4) * cmd.length);
+      ctx.fillText(cmd.slice(0, chars) + (Math.floor(localT * 6) % 2 === 0 ? '▋' : ''), W / 2, cardY + 475);
+      ctx.restore();
+    }
+
+    function drawScene1(t, localT, dur) {
+      drawTopBadge(t, '01 · 免费油猴插件 · 全平台');
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '900 66px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('浏览器安装即可用', W / 2, 295);
+      ctx.font = '700 36px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#25f4ee';
+      ctx.fillText('完全免费 · 支持 Chrome / Edge / Safari', W / 2, 362);
+      ctx.restore();
+
+      const slide = easeOutCubic(localT / 0.5);
+      const wx = 70, wy = 430 + (1 - slide) * 80, ww = 940, wh = 1090;
+      drawWindowFrame(wx, wy, ww, wh, 'Tampermonkey · 抖音网页版侧边栏');
+
+      // 顶部 3 个平台/特性卡片
+      const specs = [
+        { title: '0 元免费', sub: '开源无付费', color: '#22c55e' },
+        { title: 'Mac / Win', sub: '浏览器通用', color: '#25f4ee' },
+        { title: '免安装包', sub: '油猴一键装', color: '#ff5c7c' }
+      ];
+      specs.forEach((sp, i) => {
+        const bx = wx + 36 + i * 296;
+        const by = wy + 100;
+        roundRect(bx, by, 276, 146, 20);
+        ctx.fillStyle = '#202433';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.font = '800 44px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillStyle = sp.color;
+        ctx.fillText(sp.title, bx + 138, by + 74);
+        ctx.font = '600 24px "PingFang SC", sans-serif';
+        ctx.fillStyle = '#98a0b3';
+        ctx.fillText(sp.sub, bx + 138, by + 118);
+      });
+
+      // 好友卡片预览（全部使用假名 A/B/C/D/E）
+      const friends = [
+        { name: '好友 A', days: '🩶 290天', badge: '即将熄灭', bColor: '#f59e0b', bBg: 'rgba(245,158,11,0.22)', time: '昨天' },
+        { name: '好友 B', days: '🩶 153天', badge: '未续', bColor: '#ff7a8a', bBg: 'rgba(239,68,68,0.22)', time: '昨天' },
+        { name: '好友 C', days: '🩶 45天', badge: '未续', bColor: '#ff7a8a', bBg: 'rgba(239,68,68,0.22)', time: '12分钟前' },
+        { name: '好友 D', days: '🔥 128天', badge: '今日已续', bColor: '#4ade80', bBg: 'rgba(34,197,94,0.18)', time: '17分钟前' },
+        { name: '好友 E', days: '🔥 61天', badge: '今日已续', bColor: '#4ade80', bBg: 'rgba(34,197,94,0.18)', time: '20:17' }
+      ];
+
+      friends.forEach((f, idx) => {
+        const fp = easeOutCubic((localT - 0.5 - idx * 0.16) / 0.45);
+        if (fp <= 0) return;
+        ctx.save();
+        ctx.globalAlpha = fp;
+        const fx = wx + 36;
+        const fy = wy + 286 + idx * 148 + (1 - fp) * 28;
+        roundRect(fx, fy, ww - 72, 126, 20);
+        ctx.fillStyle = idx < 3 ? '#232738' : '#1b1f2c';
+        ctx.fill();
+        ctx.strokeStyle = idx === 0 ? 'rgba(245,158,11,0.65)' : 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = idx === 0 ? 3 : 2;
+        ctx.stroke();
+
+        ctx.fillStyle = idx < 3 ? '#fe2c55' : '#2f3548';
+        ctx.beginPath();
+        ctx.arc(fx + 64, fy + 63, 35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = '800 32px -apple-system, sans-serif';
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.fillText(String.fromCharCode(65 + idx), fx + 64, fy + 74);
+
+        ctx.textAlign = 'left';
+        ctx.font = '700 34px "PingFang SC", sans-serif';
+        ctx.fillStyle = '#f4f6fb';
+        ctx.fillText(f.name, fx + 124, fy + 55);
+
+        ctx.font = '600 24px "PingFang SC", sans-serif';
+        ctx.fillStyle = '#ff9cb0';
+        ctx.fillText(f.days + '   ·   ' + f.time, fx + 124, fy + 96);
+
+        roundRect(fx + ww - 260, fy + 37, 152, 52, 26);
+        ctx.fillStyle = f.bBg;
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.font = '700 24px "PingFang SC", sans-serif';
+        ctx.fillStyle = f.bColor;
+        ctx.fillText(f.badge, fx + ww - 184, fy + 71);
+        ctx.restore();
+      });
+    }
+
+    function drawScene2(t, localT, dur) {
+      drawTopBadge(t, '02 · 火焰颜色精准识别');
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '900 66px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('全量自动滚动扫描', W / 2, 295);
+      ctx.font = '700 36px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#25f4ee';
+      ctx.fillText('过滤普通群聊 · 灰火花自动置顶', W / 2, 362);
+      ctx.restore();
+
+      const wx = 70, wy = 430, ww = 940, wh = 1090;
+      drawWindowFrame(wx, wy, ww, wh, '🔍 火焰状态颜色分析引擎');
+
+      // 扫描光束
+      const beamY = wy + 120 + ((localT * 340) % 860);
+      const beamGrad = ctx.createLinearGradient(0, beamY - 40, 0, beamY + 40);
+      beamGrad.addColorStop(0, 'rgba(37,244,238,0)');
+      beamGrad.addColorStop(0.5, 'rgba(37,244,238,0.22)');
+      beamGrad.addColorStop(1, 'rgba(37,244,238,0)');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(wx + 24, beamY - 40, ww - 48, 80);
+
+      // 统计卡片
+      const scanP = clamp(localT / 1.4);
+      const stats = [
+        { label: '灰火待续', val: Math.round(lerp(0, 3, scanP)), color: '#ff5c7c' },
+        { label: '亮火已续', val: Math.round(lerp(0, 5, scanP)), color: '#22c55e' },
+        { label: '全部火花', val: Math.round(lerp(0, 8, scanP)), color: '#25f4ee' }
+      ];
+      stats.forEach((st, i) => {
+        const bx = wx + 36 + i * 296;
+        const by = wy + 100;
+        roundRect(bx, by, 276, 136, 20);
+        ctx.fillStyle = '#202433';
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.font = '800 58px -apple-system, sans-serif';
+        ctx.fillStyle = st.color;
+        ctx.fillText(String(st.val), bx + 138, by + 74);
+        ctx.font = '600 24px "PingFang SC", sans-serif';
+        ctx.fillStyle = '#98a0b3';
+        ctx.fillText(st.label, bx + 138, by + 114);
+      });
+
+      // 喜好占比条（提前自然过渡展示核心技术面板）
+      const bars = [
+        { label: '🎮 游戏电竞', pct: 42, count: '26 条' },
+        { label: '😂 搞笑日常', pct: 28, count: '18 条' },
+        { label: '✨ 二次元动漫', pct: 18, count: '11 条' },
+        { label: '🐱 萌宠动物', pct: 12, count: '7 条' }
+      ];
+      ctx.textAlign = 'left';
+      ctx.font = '700 30px "PingFang SC", sans-serif';
+      ctx.fillStyle = '#98a0b3';
+      ctx.fillText('本地点赞喜好画像（实时统计）', wx + 48, wy + 318);
+
+      bars.forEach((b, i) => {
+        const bp = easeOutCubic((localT - 0.5 - i * 0.16) / 0.8);
+        const bx = wx + 48;
+        const by = wy + 365 + i * 124;
+
+        ctx.textAlign = 'left';
+        ctx.font = '700 32px "PingFang SC", sans-serif';
+        ctx.fillStyle = '#f2f4f8';
+        ctx.fillText(b.label, bx, by + 26);
+
+        ctx.textAlign = 'right';
+        ctx.font = '600 28px "SF Mono", Menlo, monospace';
+        ctx.fillStyle = '#25f4ee';
+        ctx.fillText(`${Math.round(b.pct * bp)}%  (${b.count})`, wx + ww - 48, by + 26);
+
+        roundRect(bx, by + 48, ww - 96, 26, 13);
+        ctx.fillStyle = '#11131b';
+        ctx.fill();
+
+        const fillW = Math.max(26, (ww - 96) * (b.pct / 100) * bp);
+        roundRect(bx, by + 48, fillW, 26, 13);
+        const grad = ctx.createLinearGradient(bx, 0, bx + ww - 96, 0);
+        grad.addColorStop(0, '#25f4ee');
+        grad.addColorStop(1, '#fe2c55');
+        ctx.fillStyle = grad;
+        ctx.fill();
+      });
+
+      // 底部代码逻辑标签
+      roundRect(wx + 48, wy + 890, ww - 96, 130, 20);
+      ctx.fillStyle = '#10131c';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(37,244,238,0.3)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.textAlign = 'left';
+      ctx.font = '600 26px "SF Mono", Menlo, monospace';
+      ctx.fillStyle = '#25f4ee';
+      ctx.fillText('if (sparkColor === "gray") priority = TOP;', wx + 82, wy + 945);
+      ctx.fillStyle = '#98a0b3';
+      ctx.fillText('// 灰火花优先排最前 · 防止高天数火花熄灭', wx + 82, wy + 992);
+    }
+
+    function drawScene3(t, localT, dur) {
+      drawTopBadge(t, '03 · 卡片 & 文字双模式');
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '900 66px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('原生视频封面卡片', W / 2, 295);
+      ctx.font = '700 36px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#25f4ee';
+      ctx.fillText('支持文字续火 · 支持全选共享同一视频', W / 2, 362);
+      ctx.restore();
+
+      const wx = 70, wy = 430, ww = 940, wh = 1090;
+      drawWindowFrame(wx, wy, ww, wh, '🎬 确认后发送 · 原生卡片效果');
+
+      const cardP = easeOutBack((localT - 0.3) / 0.65);
+      const cw = 390, ch = 540;
+      const cx = (W - cw) / 2;
+      const cy = wy + 130 + (1 - clamp(cardP)) * 80;
+
+      ctx.save();
+      ctx.globalAlpha = clamp(cardP);
+      roundRect(cx, cy, cw, ch, 28);
+      ctx.fillStyle = '#202433';
+      ctx.fill();
+      if (coverLoaded) {
+        ctx.save();
+        roundRect(cx, cy, cw, ch, 28);
+        ctx.clip();
+        ctx.drawImage(coverImg, cx, cy, cw, ch);
+        ctx.restore();
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = 3;
+      roundRect(cx, cy, cw, ch, 28);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath();
+      ctx.moveTo(cx + cw / 2 - 34, cy + ch / 2 - 46);
+      ctx.lineTo(cx + cw / 2 - 34, cy + ch / 2 + 46);
+      ctx.lineTo(cx + cw / 2 + 48, cy + ch / 2);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(cx, cy + ch - 84, cw, 84);
+      ctx.font = '700 30px "PingFang SC", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'left';
+      ctx.fillText('🎬 原生封面卡片 · 非纯链接', cx + 26, cy + ch - 30);
+      ctx.restore();
+
+      const litP = clamp((localT - 1.8) / 0.5);
+      const barY = wy + 740;
+      roundRect(wx + 60, barY, ww - 120, 260, 26);
+      ctx.fillStyle = litP > 0.5 ? 'rgba(254, 44, 85, 0.14)' : '#1e2230';
+      ctx.fill();
+      ctx.strokeStyle = litP > 0.5 ? '#fe2c55' : 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      const iconScale = litP > 0.5 ? 1 + Math.sin((localT - 1.8) * 8) * 0.08 : 1;
+      ctx.save();
+      ctx.translate(W / 2, barY + 106);
+      ctx.scale(iconScale, iconScale);
+      ctx.font = '96px sans-serif';
+      ctx.fillText(litP > 0.5 ? '🔥' : '🩶', 0, 30);
+      ctx.restore();
+
+      ctx.font = '800 44px "PingFang SC", sans-serif';
+      ctx.fillStyle = litP > 0.5 ? '#ff7a45' : '#98a0b3';
+      ctx.fillText(
+        litP > 0.5 ? '好友 A / B / C · 火花已全部续上' : '正在分享给 好友 A / B / C ...',
+        W / 2,
+        barY + 212
+      );
+    }
+
+    function drawScene4(t, localT, dur) {
+      drawTopBadge(t, 'OPEN SOURCE · 100% LOCAL');
+      const p = easeOutBack(localT / 0.6);
+
+      if (coverLoaded) {
+        ctx.save();
+        ctx.globalAlpha = clamp(p);
+        const iw = 440, ih = 620;
+        const ix = (W - iw) / 2, iy = 240;
+        ctx.shadowColor = 'rgba(254,44,85,0.35)';
+        ctx.shadowBlur = 60;
+        roundRect(ix, iy, iw, ih, 36);
+        ctx.fillStyle = '#151822';
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.save();
+        roundRect(ix, iy, iw, ih, 36);
+        ctx.clip();
+        ctx.drawImage(coverImg, ix, iy, iw, ih);
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(37,244,238,0.5)';
+        ctx.lineWidth = 3;
+        roundRect(ix, iy, iw, ih, 36);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '900 84px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('抖音火花助手', W / 2, 1010);
+
+      ctx.font = '700 38px "PingFang SC", sans-serif';
+      ctx.fillStyle = '#25f4ee';
+      ctx.fillText('开源免费油猴脚本 · 浏览器直接运行', W / 2, 1092);
+
+      const pills = ['🔒 纯本地零上传', '🆓 开源完全免费', '⚡ Mac / Win 通用'];
+      pills.forEach((txt, i) => {
+        const px = 90 + i * 310;
+        const py = 1175;
+        roundRect(px, py, 286, 68, 34);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.font = '700 25px "PingFang SC", sans-serif';
+        ctx.fillStyle = '#f2f4f8';
+        ctx.fillText(txt, px + 143, py + 43);
+      });
+
+      // 克制极客收尾卡片（无任何营销话术）
+      roundRect(140, 1320, 800, 170, 28);
+      ctx.fillStyle = '#181c29';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(37, 244, 238, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.font = '800 42px "SF Mono", Menlo, monospace';
+      ctx.fillStyle = '#25f4ee';
+      ctx.fillText('douyin-spark-helper.user.js', W / 2, 1396);
+      ctx.font = '600 30px "PingFang SC", sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText('支持 Tampermonkey / ScriptCat · 免费开源', W / 2, 1454);
+      ctx.restore();
+    }
+
+    window.renderFrame = (t) => {
+      drawBackground(t);
+
+      // 找到当前时间对应的场景
+      let activeIdx = 0;
+      for (let i = 0; i < timeline.length; i++) {
+        if (t >= timeline[i].start) activeIdx = i;
+      }
+      const seg = timeline[activeIdx] || timeline[0];
+      const localT = Math.max(0, t - seg.start);
+      const dur = Math.max(0.5, seg.end - seg.start);
+
+      if (activeIdx === 0) drawScene0(t, localT, dur);
+      else if (activeIdx === 1) drawScene1(t, localT, dur);
+      else if (activeIdx === 2) drawScene2(t, localT, dur);
+      else if (activeIdx === 3) drawScene3(t, localT, dur);
+      else drawScene4(t, localT, dur);
+
+      // 全程同步大字幕
+      drawSubtitle(t, seg);
+    };
+
+    // 默认先画第 0 帧
+    window.renderFrame(0.5);
+  </script>
+</body>
+</html>
